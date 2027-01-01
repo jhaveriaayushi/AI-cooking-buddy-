@@ -442,6 +442,38 @@ input:focus-visible {
   line-height: 1.5;
 }
 
+.extracted-ingredients,
+.extracted-instructions,
+.clarification-list {
+  margin: 7px 0 0;
+  padding-left: 18px;
+  color: #69746b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.extracted-ingredients li,
+.extracted-instructions li,
+.clarification-list li {
+  padding: 2px 0;
+}
+
+.extracted-ingredients li span {
+  color: #35483a;
+  font-weight: 600;
+}
+
+.clarification-list {
+  margin-top: 9px;
+}
+
+.analysis-note {
+  margin: 15px 0 0;
+  color: #8a908a;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
 .entry-status {
   margin: 0;
   color: #516653;
@@ -465,6 +497,11 @@ input:focus-visible {
   font-size: 12px;
   font-weight: 550;
   transition: background 150ms ease;
+}
+
+.submit-recipe-button:disabled {
+  cursor: wait;
+  opacity: 0.68;
 }
 
 .submit-recipe-button span {
@@ -1047,6 +1084,7 @@ input:focus-visible {
 
 .recipe-dialog-close {
   position: absolute;
+  z-index: 1;
   top: 17px;
   right: 17px;
   display: grid;
@@ -1365,7 +1403,7 @@ input:focus-visible {
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 540px) {
   .page-shell {
     width: calc(100% - 30px);
   }
@@ -1379,7 +1417,7 @@ input:focus-visible {
   }
 
   .add-recipe-link {
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 10px;
     font-size: 11px;
   }
@@ -1394,6 +1432,23 @@ input:focus-visible {
 
   .entry-fields {
     padding: 21px 17px 0;
+  }
+
+  .text-field {
+    min-height: 48px;
+    font-size: 16px;
+  }
+
+  .recipe-textarea {
+    min-height: 190px;
+  }
+
+  .entry-mode {
+    min-height: 48px;
+  }
+
+  .image-dropzone {
+    min-height: 190px;
   }
 
   .recipe-review {
@@ -1411,7 +1466,21 @@ input:focus-visible {
   }
 
   .submit-recipe-button {
+    min-height: 48px;
     width: 100%;
+  }
+
+  .voice-search-button,
+  .find-recipes-button {
+    min-height: 44px;
+  }
+
+  .search-box {
+    min-height: 48px;
+  }
+
+  .search-box input {
+    font-size: 16px;
   }
 
   .welcome {
@@ -1453,6 +1522,7 @@ input:focus-visible {
   }
 
   .category-button {
+    min-height: 42px;
     padding: 0 10px;
     font-size: 11px;
   }
@@ -1486,6 +1556,11 @@ input:focus-visible {
 
   .recipe-detail-facts {
     flex-wrap: wrap;
+  }
+
+  .recipe-dialog-close {
+    width: 44px;
+    height: 44px;
   }
 
   .recipe-detail-columns {

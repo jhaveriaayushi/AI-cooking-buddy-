@@ -9,12 +9,67 @@ import {
 
 type EntryMode = "paste" | "image";
 
+type RecipeIngredient = {
+  name: string;
+  quantity: string | null;
+  notes: string | null;
+};
+
+type RecipeReview = {
+  title: string | null;
+  description: string | null;
+  servings: number | null;
+  prep_time_minutes: number | null;
+  cook_time_minutes: number | null;
+  ingredients: RecipeIngredient[];
+  instructions: string[];
+  clarification_questions: string[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isRecipeReview(value: unknown): value is RecipeReview {
+  if (
+    !isRecord(value) ||
+    (value.title !== null && typeof value.title !== "string") ||
+    (value.description !== null && typeof value.description !== "string") ||
+    (value.servings !== null && typeof value.servings !== "number") ||
+    (value.prep_time_minutes !== null &&
+      typeof value.prep_time_minutes !== "number") ||
+    (value.cook_time_minutes !== null &&
+      typeof value.cook_time_minutes !== "number") ||
+    !Array.isArray(value.ingredients) ||
+    !Array.isArray(value.instructions) ||
+    !value.instructions.every((step) => typeof step === "string") ||
+    !Array.isArray(value.clarification_questions) ||
+    !value.clarification_questions.every((question) => typeof question === "string")
+  ) {
+    return false;
+  }
+
+  return value.ingredients.every(
+    (ingredient) =>
+      isRecord(ingredient) &&
+      typeof ingredient.name === "string" &&
+      (ingredient.quantity === null || typeof ingredient.quantity === "string") &&
+      (ingredient.notes === null || typeof ingredient.notes === "string"),
+  );
+}
+
+function formatMinutes(minutes: number | null) {
+  return minutes === null ? "Not provided" : `${minutes} min`;
+}
+
 export default function RecipeEntryForm() {
   const [mode, setMode] = useState<EntryMode>("paste");
   const [title, setTitle] = useState("");
   const [recipeText, setRecipeText] = useState("");
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [review, setReview] = useState<RecipeReview | null>(null);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [status, setStatus] = useState("");
 
   useEffect(() => {
@@ -36,10 +91,11 @@ export default function RecipeEntryForm() {
         : null,
     );
     setImage(selectedImage);
+    setReview(null);
     setStatus("");
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (mode === "paste" && !recipeText.trim()) {
@@ -52,9 +108,64 @@ export default function RecipeEntryForm() {
       return;
     }
 
-    setStatus(
-      "AI extraction isn't connected yet. Your recipe hasn't been sent or saved.",
-    );
+    const formData = new FormData();
+    if (mode === "paste") {
+      formData.append("source_text", recipeText.trim());
+    } else if (image) {
+      formData.append("source_image", image);
+    }
+    if (title.trim()) {
+      formData.append("title", title.trim());
+    }
+
+    setIsAnalyzing(true);
+    setReview(null);
+    setStatus("");
+
+    try {
+      const apiBaseUrl =
+        process.env.NEXT_PUBLIC_RECIPE_API_URL?.replace(/\/+$/, "") ??
+        "http://localhost:8000";
+      const response = await fetch(`${apiBaseUrl}/api/recipes/analyze`, {
+        method: "POST",
+        body: formData,
+      });
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        throw new Error("The recipe API returned an unreadable response.");
+      }
+
+      if (!response.ok) {
+        const detail =
+          isRecord(payload) && typeof payload.detail === "string"
+            ? payload.detail
+            : `Recipe analysis failed (${response.status}).`;
+        throw new Error(detail);
+      }
+      if (!isRecipeReview(payload)) {
+        throw new Error("The recipe API returned an invalid review.");
+      }
+
+      setReview(payload);
+      if (payload.title && !title.trim()) {
+        setTitle(payload.title);
+      }
+      setStatus("Review ready. Check the details and questions below.");
+    } catch (error: unknown) {
+      if (error instanceof TypeError) {
+        setStatus(
+          "Could not reach the recipe API. Check that the Python backend is running.",
+        );
+      } else if (error instanceof Error) {
+        setStatus(error.message);
+      } else {
+        setStatus("Recipe analysis failed for an unexpected reason.");
+      }
+    } finally {
+      setIsAnalyzing(false);
+    }
   }
 
   return (
@@ -74,6 +185,7 @@ export default function RecipeEntryForm() {
             aria-controls="paste-panel"
             onClick={() => {
               setMode("paste");
+              setReview(null);
               setStatus("");
             }}
           >
@@ -89,6 +201,7 @@ export default function RecipeEntryForm() {
             aria-controls="image-panel"
             onClick={() => {
               setMode("image");
+              setReview(null);
               setStatus("");
             }}
           >
@@ -125,7 +238,11 @@ export default function RecipeEntryForm() {
                 id="recipe-text"
                 placeholder={`Paste the ingredients and instructions here...\n\n2 cups flour\n1 cup milk\n\nMix everything together and bake...`}
                 value={recipeText}
-                onChange={(event) => setRecipeText(event.target.value)}
+                onChange={(event) => {
+                  setRecipeText(event.target.value);
+                  setReview(null);
+                  setStatus("");
+                }}
                 required
               />
             </div>
@@ -183,8 +300,12 @@ export default function RecipeEntryForm() {
           <p className="entry-status" aria-live="polite">
             {status}
           </p>
-          <button className="submit-recipe-button" type="submit">
-            Review with AI
+          <button
+            className="submit-recipe-button"
+            type="submit"
+            disabled={isAnalyzing}
+          >
+            {isAnalyzing ? "Analyzing..." : "Review with AI"}
             <span aria-hidden="true">→</span>
           </button>
         </div>
@@ -199,36 +320,102 @@ export default function RecipeEntryForm() {
             <p className="eyebrow">AI RECIPE REVIEW</p>
             <h2 id="recipe-review-title">Recipe details</h2>
           </div>
-          <span className="coming-soon-badge">COMING SOON</span>
+          <span className="coming-soon-badge">
+            {review ? "AI REVIEW" : "READY FOR AI"}
+          </span>
         </div>
 
         <div className="review-fields">
           <div className="review-field">
             <span>Recipe name</span>
-            <p>{title.trim() || "Extracted recipe name will appear here"}</p>
+            <p>
+              {title.trim() ||
+                review?.title ||
+                "Extracted recipe name will appear here"}
+            </p>
+          </div>
+          <div className="review-field">
+            <span>Summary</span>
+            <p>{review?.description || "Recipe summary will appear here"}</p>
           </div>
           <div className="review-field">
             <span>Prep &amp; cook time</span>
-            <p>Time details will appear here</p>
+            <p>
+              {review
+                ? `${formatMinutes(review.prep_time_minutes)} prep · ${formatMinutes(review.cook_time_minutes)} cook`
+                : "Time details will appear here"}
+            </p>
+          </div>
+          <div className="review-field">
+            <span>Servings</span>
+            <p>
+              {review?.servings
+                ? `${review.servings} servings`
+                : "Serving details will appear here"}
+            </p>
           </div>
           <div className="review-field">
             <span>Ingredients</span>
-            <p>Ingredients will be organized here</p>
+            {review ? (
+              review.ingredients.length > 0 ? (
+                <ul className="extracted-ingredients">
+                  {review.ingredients.map((ingredient, index) => (
+                    <li key={`${ingredient.name}-${index}`}>
+                      {ingredient.quantity && <span>{ingredient.quantity} </span>}
+                      {ingredient.name}
+                      {ingredient.notes && `, ${ingredient.notes}`}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No ingredients could be extracted.</p>
+              )
+            ) : (
+              <p>Ingredients will be organized here</p>
+            )}
           </div>
           <div className="review-field">
             <span>Instructions</span>
-            <p>Cooking steps will appear here</p>
+            {review ? (
+              review.instructions.length > 0 ? (
+                <ol className="extracted-instructions">
+                  {review.instructions.map((step, index) => (
+                    <li key={`${index}-${step}`}>{step}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p>No instructions could be extracted.</p>
+              )
+            ) : (
+              <p>Cooking steps will appear here</p>
+            )}
           </div>
         </div>
 
         <div className="clarification-section">
           <p className="clarification-label">QUESTIONS FOR YOU</p>
-          <h3>Need to clarify anything?</h3>
-          <p>
-            If a detail is missing or unclear, your cooking buddy will ask here
-            before saving the recipe.
-          </p>
+          <h3>
+            {review?.clarification_questions.length
+              ? "A few things to clarify"
+              : "Need to clarify anything?"}
+          </h3>
+          {review?.clarification_questions.length ? (
+            <ul className="clarification-list">
+              {review.clarification_questions.map((question, index) => (
+                <li key={`${index}-${question}`}>{question}</li>
+              ))}
+            </ul>
+          ) : (
+            <p>
+              {review
+                ? "No follow-up questions from the AI. Review the extracted details before saving."
+                : "If a detail is missing or unclear, your cooking buddy will ask here before saving the recipe."}
+            </p>
+          )}
         </div>
+        <p className="analysis-note">
+          Analysis only for now. This recipe is not saved to Supabase.
+        </p>
       </section>
     </>
   );
