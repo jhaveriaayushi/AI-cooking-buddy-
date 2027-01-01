@@ -14,6 +14,7 @@ class RecipeReview(BaseModel):
 
     title: str | None = Field(default=None, max_length=180)
     description: str | None = Field(default=None, max_length=600)
+    notes: str | None = Field(default=None, max_length=3000)
     servings: int | None = Field(default=None, ge=1, le=100)
     prep_time_minutes: int | None = Field(default=None, ge=0, le=10000)
     cook_time_minutes: int | None = Field(default=None, ge=0, le=10000)

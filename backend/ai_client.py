@@ -1,7 +1,7 @@
 import logging
 import os
 
-import httpx
+import openai
 from fastapi import HTTPException
 from pydantic import ValidationError
 
@@ -11,22 +11,23 @@ logger = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = """
 You extract recipes from user-provided text or a recipe image.
-Return one JSON object with these fields:
+Return a structured recipe review with these fields:
 - title: string or null
-- description: string or null
+- notes: string or null
 - servings: integer or null
 - prep_time_minutes: integer or null
 - cook_time_minutes: integer or null
 - ingredients: array of objects with name, quantity (string or null), and
   notes (string or null)
-- instructions: array of step strings
+- instructions: array of step strings. Number the instructions in the order they should be performed.
 - clarification_questions: array of concise questions for details that are
   missing, ambiguous, or unreadable
 
 Do not invent ingredients, quantities, times, or steps. Use null or an empty
 array for information that is not present. Ask a clarification question when
 an important detail cannot be read or reliably inferred. Do not answer your
-own clarification questions. Return JSON only.
+own clarification questions. When user-provided summary or notes are included,
+preserve them in the notes field without inventing extra personal context.
 """.strip()
 
 
@@ -45,90 +46,103 @@ async def review_recipe(
     source_text: str | None,
     image_data_url: str | None,
     suggested_title: str | None,
+    source_notes: str | None,
 ) -> RecipeReview:
-    base_url = _required_setting("AI_BASE_URL").rstrip("/")
-    api_key = _required_setting("AI_API_KEY")
-    model = _required_setting("AI_MODEL")
+    api_key = _required_setting("OPENAI_API_KEY")
+    model = _required_setting("OPENAI_MODEL")
 
     user_content: list[dict[str, object]] = []
     if suggested_title:
         user_content.append(
             {
-                "type": "text",
+                "type": "input_text",
                 "text": f"User-provided recipe name: {suggested_title}",
             }
         )
+    if source_notes:
+        user_content.append(
+            {
+                "type": "input_text",
+                "text": f"User-provided recipe summary or notes: {source_notes}",
+            }
+        )
     if source_text:
-        user_content.append({"type": "text", "text": source_text})
+        user_content.append({"type": "input_text", "text": source_text})
     if image_data_url:
         user_content.append(
             {
-                "type": "image_url",
-                "image_url": {"url": image_data_url},
+                "type": "input_image",
+                "image_url": image_data_url,
+                "detail": "auto",
             }
         )
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0)) as client:
-            response = await client.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model,
-                    "response_format": {"type": "json_object"},
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_content},
-                    ],
-                },
+        async with openai.AsyncOpenAI(
+            api_key=api_key,
+            timeout=90.0,
+        ) as client:
+            response = await client.responses.parse(
+                model=model,
+                input=[
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": user_content},
+                ],
+                text_format=RecipeReview,
             )
-            response.raise_for_status()
-    except httpx.TimeoutException as error:
-        logger.warning("Recipe AI request timed out")
+    except openai.APITimeoutError as error:
+        logger.warning("OpenAI recipe analysis timed out")
         raise HTTPException(
             status_code=504,
             detail="Recipe analysis timed out. Please try again.",
         ) from error
-    except httpx.HTTPStatusError as error:
-        status_code = error.response.status_code
-        logger.warning("Recipe AI provider returned HTTP %s", status_code)
-        if status_code == 429:
-            raise HTTPException(
-                status_code=503,
-                detail="Recipe analysis is temporarily rate limited. Please try again shortly.",
-            ) from error
+    except openai.RateLimitError as error:
+        logger.warning("OpenAI recipe analysis was rate limited")
         raise HTTPException(
-            status_code=502,
-            detail="The recipe AI provider could not complete the analysis.",
+            status_code=503,
+            detail="Recipe analysis is temporarily rate limited. Please try again shortly.",
         ) from error
-    except httpx.RequestError as error:
-        logger.exception("Could not reach the recipe AI provider")
+    except openai.APIStatusError as error:
+        logger.warning("OpenAI recipe analysis returned HTTP %s", error.status_code)
+        if error.status_code in {401, 403}:
+            detail = (
+                "OpenAI rejected the API key. Check OPENAI_API_KEY in the "
+                "backend environment and restart FastAPI."
+            )
+        elif error.status_code == 404:
+            detail = (
+                "OpenAI could not find the configured model. Check OPENAI_MODEL."
+            )
+        elif error.status_code == 400:
+            detail = (
+                "OpenAI rejected the request. Check that OPENAI_MODEL supports "
+                "the Responses API and structured outputs; image review also "
+                "requires vision support."
+            )
+        else:
+            detail = "OpenAI could not complete the recipe analysis."
         raise HTTPException(
             status_code=502,
-            detail="Could not reach the recipe AI provider.",
+            detail=detail,
+        ) from error
+    except openai.APIConnectionError as error:
+        logger.warning("Could not reach OpenAI for recipe analysis")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not reach OpenAI. Please try again.",
+        ) from error
+    except ValidationError as error:
+        logger.warning("OpenAI returned data outside the recipe review schema")
+        raise HTTPException(
+            status_code=502,
+            detail="OpenAI returned an invalid recipe review. Please try again.",
         ) from error
 
-    try:
-        provider_payload = response.json()
-        content = provider_payload["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError) as error:
-        logger.exception("Recipe AI provider returned an unexpected response")
+    if response.output_parsed is None:
+        logger.warning("OpenAI returned no parsed recipe review")
         raise HTTPException(
             status_code=502,
-            detail="The recipe AI provider returned an unreadable response.",
-        ) from error
-
-    if not isinstance(content, str):
-        raise HTTPException(
-            status_code=502,
-            detail="The recipe AI provider returned an invalid recipe review.",
+            detail="OpenAI could not extract a recipe from that input.",
         )
 
-    try:
-        return RecipeReview.model_validate_json(content)
-    except ValidationError as error:
-        logger.warning("Recipe AI output did not match the recipe review schema")
-        raise HTTPException(
-            status_code=502,
-            detail="The recipe AI returned data in an unexpected format. Please try again.",
-        ) from error
+    return response.output_parsed

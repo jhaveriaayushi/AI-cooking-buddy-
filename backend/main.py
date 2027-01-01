@@ -48,6 +48,7 @@ async def analyze_recipe(
     source_text: str | None = Form(default=None, max_length=30000),
     source_image: UploadFile | None = File(default=None),
     title: str | None = Form(default=None, max_length=180),
+    source_notes: str | None = Form(default=None, max_length=3000),
 ) -> RecipeReview:
     cleaned_text = source_text.strip() if source_text else ""
     has_text = bool(cleaned_text)
@@ -88,4 +89,5 @@ async def analyze_recipe(
         source_text=cleaned_text or None,
         image_data_url=image_data_url,
         suggested_title=title.strip() if title and title.strip() else None,
+        source_notes=source_notes.strip() if source_notes and source_notes.strip() else None,
     )

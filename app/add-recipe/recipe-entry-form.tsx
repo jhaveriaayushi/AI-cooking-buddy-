@@ -17,7 +17,7 @@ type RecipeIngredient = {
 
 type RecipeReview = {
   title: string | null;
-  description: string | null;
+  notes: string | null;
   servings: number | null;
   prep_time_minutes: number | null;
   cook_time_minutes: number | null;
@@ -34,7 +34,7 @@ function isRecipeReview(value: unknown): value is RecipeReview {
   if (
     !isRecord(value) ||
     (value.title !== null && typeof value.title !== "string") ||
-    (value.description !== null && typeof value.description !== "string") ||
+    (value.notes !== null && typeof value.notes !== "string") ||
     (value.servings !== null && typeof value.servings !== "number") ||
     (value.prep_time_minutes !== null &&
       typeof value.prep_time_minutes !== "number") ||
@@ -65,6 +65,7 @@ function formatMinutes(minutes: number | null) {
 export default function RecipeEntryForm() {
   const [mode, setMode] = useState<EntryMode>("paste");
   const [title, setTitle] = useState("");
+  const [notes, setNotes] = useState("");
   const [recipeText, setRecipeText] = useState("");
   const [image, setImage] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -116,6 +117,9 @@ export default function RecipeEntryForm() {
     }
     if (title.trim()) {
       formData.append("title", title.trim());
+    }
+    if (notes.trim()) {
+      formData.append("source_notes", notes.trim());
     }
 
     setIsAnalyzing(true);
@@ -222,6 +226,24 @@ export default function RecipeEntryForm() {
             value={title}
             onChange={(event) => setTitle(event.target.value)}
           />
+
+          <div className="entry-panel">
+            <label className="field-label" htmlFor="recipe-notes">
+              Summary / notes <span>Optional</span>
+            </label>
+            <textarea
+              className="text-field recipe-notes-textarea"
+              id="recipe-notes"
+              placeholder="Add context for the AI, such as a short summary, family notes, or changes you made."
+              value={notes}
+              onChange={(event) => {
+                setNotes(event.target.value);
+                setReview(null);
+                setStatus("");
+              }}
+              maxLength={3000}
+            />
+          </div>
 
           {mode === "paste" ? (
             <div
@@ -335,8 +357,12 @@ export default function RecipeEntryForm() {
             </p>
           </div>
           <div className="review-field">
-            <span>Summary</span>
-            <p>{review?.description || "Recipe summary will appear here"}</p>
+            <span>Notes</span>
+            <p>
+              {review?.notes ||
+                notes.trim() ||
+                "Your recipe notes will appear here"}
+            </p>
           </div>
           <div className="review-field">
             <span>Prep &amp; cook time</span>

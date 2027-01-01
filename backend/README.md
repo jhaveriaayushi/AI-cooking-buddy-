@@ -1,18 +1,20 @@
 # Recipe analysis API
 
 The FastAPI service accepts pasted recipe text or a JPG, PNG, or WEBP image,
-then returns validated structured recipe data and clarification questions. It
-does not save recipes; Supabase persistence can be added after the user reviews
-the result.
+along with an optional recipe title and user summary/notes. It returns validated
+structured recipe data and clarification questions, including the supplied
+notes in the review. It does not save recipes; Supabase persistence can be
+added after the user reviews the result.
 
-The model settings use an OpenAI-compatible Chat Completions endpoint so the
-provider can be selected later. For image uploads, choose a vision-capable model
-that supports JSON mode.
+The analysis uses the official OpenAI Python SDK and the Responses API with
+Pydantic structured output. Set an OpenAI model that supports structured
+outputs; image uploads also require a vision-capable model. The API key is read
+by the backend only and is never sent to the browser.
 
 ## Local setup
 
 1. From the repository root, create `.env` from `.env.example` and set
-   `AI_BASE_URL`, `AI_API_KEY`, and `AI_MODEL`.
+   `OPENAI_API_KEY` and `OPENAI_MODEL`.
 2. Install the backend requirements:
 
    ```powershell

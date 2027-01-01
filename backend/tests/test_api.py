@@ -41,7 +41,11 @@ class RecipeAnalysisApiTests(unittest.TestCase):
         ) as review_recipe:
             response = self.client.post(
                 "/api/recipes/analyze",
-                data={"source_text": "Pasta with tomatoes", "title": "Tomato pasta"},
+                data={
+                    "source_text": "Pasta with tomatoes",
+                    "title": "Tomato pasta",
+                    "source_notes": "Family recipe; use less salt.",
+                },
             )
 
         self.assertEqual(response.status_code, 200)
@@ -52,6 +56,10 @@ class RecipeAnalysisApiTests(unittest.TestCase):
             ["How much tomato should be used?"],
         )
         review_recipe.assert_awaited_once()
+        self.assertEqual(
+            review_recipe.await_args.kwargs["source_notes"],
+            "Family recipe; use less salt.",
+        )
 
     def test_analysis_rejects_unsupported_image_type(self) -> None:
         response = self.client.post(
